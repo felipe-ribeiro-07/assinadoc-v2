@@ -12,7 +12,7 @@ const config = require('../config');
 
 const DIRS = {
   uploads:  path.join(config.STORAGE_ROOT, 'uploads'),
-  signed:   path.join(config.STORAGE_ROOT, 'signed'),
+  signed:   config.SIGNED_DIR,
   sessions: path.join(config.STORAGE_ROOT, 'sessions'),
 };
 

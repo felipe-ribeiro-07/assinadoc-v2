@@ -2,20 +2,25 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#131010" />
   <title>AssineDoc — Assinatura Digital de Documentos</title>
   <link rel="stylesheet" href="assets/css/style.css" />
 </head>
 <body>
   <a href="#mainContent" class="skip-link">Pular para o conteúdo principal</a>
 
+  <!-- Loading Overlay -->
   <div class="loading-overlay" id="loadingOverlay" aria-hidden="true" role="status" aria-live="polite">
-    <div class="spinner" aria-hidden="true"></div>
-    <span class="loading-text" id="loadingText">Aguarde...</span>
+    <div class="loading-card glass-surface">
+      <div class="spinner" aria-hidden="true"></div>
+      <span class="loading-text" id="loadingText">Aguarde...</span>
+    </div>
   </div>
 
+  <!-- Confirmation Modal -->
   <div class="modal-backdrop" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle" aria-describedby="confirmModalBody" aria-hidden="true">
-    <div class="modal-dialog">
+    <div class="modal-dialog glass-surface">
       <h2 class="modal-title" id="confirmModalTitle">Confirmar ação</h2>
       <p class="modal-body" id="confirmModalBody"></p>
       <div class="modal-actions">
@@ -25,22 +30,56 @@
     </div>
   </div>
 
+  <!-- Expanded Signature Modal (for finger/stylus comfort) -->
+  <div class="modal-backdrop" id="signatureModal" role="dialog" aria-modal="true" aria-labelledby="signatureModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog--wide glass-surface">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="signatureModalTitle">Desenhar assinatura</h2>
+          <p class="modal-subtitle" id="signatureModalSigner">Use o dedo ou caneta stylus no quadro abaixo</p>
+        </div>
+        <button type="button" class="icon-btn" id="btnCloseSigModal" aria-label="Fechar quadro ampliado">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="canvas-wrap canvas-wrap--expanded">
+        <canvas id="sigCanvasExpanded" aria-label="Área ampliada para desenhar assinatura"></canvas>
+        <div class="canvas-baseline" aria-hidden="true"></div>
+        <div class="canvas-hint" id="canvasHintExpanded">Assine aqui com dedo ou stylus</div>
+      </div>
+      <div class="modal-actions modal-actions--spread">
+        <div class="btn-row">
+          <button type="button" class="btn btn-ghost btn-sm" id="btnUndoStrokeExpanded">Desfazer traço</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnClearCanvasExpanded">Limpar</button>
+        </div>
+        <button type="button" class="btn btn-primary" id="btnDoneSigModal">Concluir traço</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Sheet Backdrop (Portrait / Phones) -->
+  <div class="sheet-backdrop" id="sheetBackdrop" aria-hidden="true"></div>
+
+  <!-- Toast Container -->
   <div id="toastContainer" aria-live="polite" aria-atomic="true"></div>
 
-  <header class="app-header">
+  <!-- Header -->
+  <header class="app-header glass-surface">
     <div class="header-inner">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 20h9"/>
-            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
+            <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/>
           </svg>
         </div>
-        <h1 class="brand-name">Assine<span>Doc</span></h1>
-        <span class="brand-tagline">Preenchimento e Assinatura Digital</span>
+        <div class="brand-copy">
+          <h1 class="brand-name">AssineDoc</h1>
+          <span class="brand-tagline">Preenchimento e Assinatura Digital</span>
+        </div>
       </div>
       <div class="header-status">
-        <div class="api-status-pill" id="apiStatusPill">
+        <div class="api-status-pill" id="apiStatusPill" role="status" aria-live="polite">
           <span class="health-dot" aria-hidden="true"></span>
           <span id="apiStatusText">API conectada</span>
         </div>
@@ -49,56 +88,63 @@
   </header>
 
   <main id="mainContent" class="app-wrapper">
-    <nav class="stepper" aria-label="Etapas do processo">
-      <div class="stepper-item active" data-step="upload" aria-current="step">
-        <div class="step-num">1</div>
-        <span class="step-label">Documento</span>
+    <!-- Stepper -->
+    <nav class="stepper glass-surface" aria-label="Etapas do processo">
+      <div class="stepper-mobile-summary" aria-hidden="true">
+        <span class="stepper-mobile-count" id="mobileStepCount">Passo 1 de 5</span>
+        <span class="stepper-mobile-title" id="mobileStepTitle">Documento</span>
       </div>
-      <div class="stepper-item" data-step="signers">
-        <div class="step-num">2</div>
-        <span class="step-label">Signatários</span>
-      </div>
-      <div class="stepper-item" data-step="sign">
-        <div class="step-num">3</div>
-        <span class="step-label">Editar e Assinar</span>
-      </div>
-      <div class="stepper-item" data-step="review">
-        <div class="step-num">4</div>
-        <span class="step-label">Revisar</span>
-      </div>
-      <div class="stepper-item" data-step="done">
-        <div class="step-num">5</div>
-        <span class="step-label">Baixar</span>
+      <div class="stepper-track">
+        <div class="stepper-item active" data-step="upload" aria-current="step">
+          <div class="step-num">1</div>
+          <span class="step-label">Documento</span>
+        </div>
+        <div class="stepper-item" data-step="signers">
+          <div class="step-num">2</div>
+          <span class="step-label">Signatários</span>
+        </div>
+        <div class="stepper-item" data-step="sign">
+          <div class="step-num">3</div>
+          <span class="step-label">Editar e Assinar</span>
+        </div>
+        <div class="stepper-item" data-step="review">
+          <div class="step-num">4</div>
+          <span class="step-label">Revisar</span>
+        </div>
+        <div class="stepper-item" data-step="done">
+          <div class="step-num">5</div>
+          <span class="step-label">Baixar</span>
+        </div>
       </div>
     </nav>
 
     <!-- PASSO 1: UPLOAD -->
     <section class="step-panel active" id="step-upload" aria-labelledby="uploadTitle" aria-hidden="false">
-      <div class="card card--narrow">
+      <div class="card card--narrow glass-surface">
         <span class="section-label">Passo 1 de 5</span>
         <h2 class="card-title" id="uploadTitle">Envie seu documento PDF</h2>
-        <p class="card-desc">Selecione o arquivo PDF que deseja preencher e assinar. Limite máximo de 20 MB.</p>
+        <p class="card-desc">Selecione ou arraste o arquivo PDF que deseja preencher e assinar. Tamanho máximo de 20 MB.</p>
 
         <div id="uploadAlert" class="inline-alert" style="display:none" role="alert"></div>
 
         <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Selecionar ou arrastar arquivo PDF">
           <span class="dropzone-icon" id="dropzoneIcon" aria-hidden="true">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
               <polyline points="17 8 12 3 7 8"/>
               <line x1="12" y1="3" x2="12" y2="15"/>
             </svg>
           </span>
-          <div class="dropzone-label" id="dropzoneLabel">Arraste o PDF aqui ou clique para selecionar</div>
-          <div class="dropzone-hint">Formato aceito: PDF · até 20 MB · Suporta Enter ou Espaço</div>
+          <div class="dropzone-label" id="dropzoneLabel">Arraste o PDF aqui ou toque para selecionar</div>
+          <div class="dropzone-hint">Formato PDF · até 20 MB</div>
           <input type="file" id="fileInput" accept=".pdf,application/pdf" class="sr-only" />
         </div>
 
         <div class="selected-file-bar" id="selectedFileBar" style="display:none">
           <div class="selected-file-meta">
-            <span class="badge badge--spruce">PDF selecionado</span>
-            <div>
-              <strong id="selectedFileName"></strong><br />
+            <span class="badge badge--neutral">PDF</span>
+            <div class="selected-file-text">
+              <strong id="selectedFileName"></strong>
               <small id="selectedFileSize"></small>
             </div>
           </div>
@@ -107,7 +153,8 @@
 
         <div class="btn-group btn-group--end">
           <button type="button" class="btn btn-primary" id="btnUpload" disabled>
-            Enviar documento →
+            <span>Enviar documento</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
           </button>
         </div>
       </div>
@@ -115,37 +162,43 @@
 
     <!-- PASSO 2: SIGNATÁRIOS -->
     <section class="step-panel" id="step-signers" aria-labelledby="signersTitle" aria-hidden="true">
-      <div class="card card--narrow">
+      <div class="card card--narrow glass-surface">
         <span class="section-label">Passo 2 de 5</span>
         <h2 class="card-title" id="signersTitle">Quem vai assinar o documento?</h2>
-        <p class="card-desc">Informe o nome de cada signatário. O e-mail é opcional e usado apenas para enviar uma cópia após a conclusão.</p>
+        <p class="card-desc">Informe o nome de cada signatário. O e-mail é opcional e serve apenas para enviar uma cópia após a conclusão.</p>
 
         <div id="signersAlert" class="inline-alert" style="display:none" role="alert"></div>
 
         <div class="signers-list" id="signersList"></div>
 
-        <button type="button" class="btn btn-secondary btn-sm" id="btnAddSigner">
-          + Adicionar signatário
+        <button type="button" class="btn btn-secondary" id="btnAddSigner">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          <span>Adicionar signatário</span>
         </button>
 
         <div class="btn-group">
-          <button type="button" class="btn btn-secondary" id="btnBackToUpload">← Voltar ao documento</button>
+          <button type="button" class="btn btn-secondary" id="btnBackToUpload">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+            <span>Voltar</span>
+          </button>
           <button type="button" class="btn btn-primary" id="btnConfirmSigners">
-            Ir para o editor →
+            <span>Ir para o editor</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
           </button>
         </div>
       </div>
     </section>
 
-    <!-- PASSO 3: EDITOR DE DOCUMENTO (3 PAINÉIS) -->
+    <!-- PASSO 3: EDITOR DE DOCUMENTO -->
     <section class="step-panel" id="step-sign" aria-labelledby="editorTitle" aria-hidden="true">
       <h2 id="editorTitle" class="sr-only">Editor de campos e assinaturas</h2>
 
       <div class="editor-shell">
-        <div class="editor-header-bar">
+        <!-- Contextual status & progress -->
+        <div class="editor-header-bar glass-surface">
           <div class="next-action-banner" role="status" aria-live="polite">
-            <span class="next-badge">Próximo passo</span>
-            <span id="nextActionText">Desenhe a assinatura e clique ou arraste um campo para o documento.</span>
+            <span class="next-badge">Orientação</span>
+            <span id="nextActionText">Desenhe a assinatura e toque no documento para posicionar.</span>
           </div>
           <div class="progress-inline">
             <div class="progress-track" aria-hidden="true">
@@ -155,89 +208,92 @@
           </div>
         </div>
 
-        <!-- Toolbar principal -->
-        <div class="editor-toolbar" role="toolbar" aria-label="Ferramentas do editor">
-          <div class="tool-group" role="group" aria-label="Tipos de campo (clique ou arraste para o PDF)">
-            <button type="button" class="tool-btn active" id="btnModeSign" draggable="true" data-tool="sign" title="Clique no PDF ou arraste para posicionar assinatura">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-              Assinatura
+        <!-- Toolbar principal (Liquid Glass) -->
+        <div class="editor-toolbar glass-surface" role="toolbar" aria-label="Ferramentas do editor">
+          <div class="tool-group tool-group--modes" role="group" aria-label="Modo de interação">
+            <button type="button" class="tool-btn" id="btnModeSelect" data-tool="select" aria-pressed="false" title="Selecionar e navegar pelo documento">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 3 7.07 16.97 2.51-7.39 7.39-2.51L3 3z"/></svg>
+              <span class="tool-label">Selecionar</span>
             </button>
-            <button type="button" class="tool-btn" id="btnModeText" draggable="true" data-tool="text" title="Clique no PDF ou arraste para inserir campo de texto">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
-              Campo de texto
+            <button type="button" class="tool-btn active" id="btnModeSign" draggable="true" data-tool="sign" aria-pressed="true" title="Toque no PDF ou arraste para posicionar assinatura">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              <span class="tool-label">Assinatura</span>
+            </button>
+            <button type="button" class="tool-btn" id="btnModeText" draggable="true" data-tool="text" aria-pressed="false" title="Toque no PDF ou arraste para inserir campo de texto">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+              <span class="tool-label">Texto</span>
             </button>
           </div>
 
-          <button type="button" class="tool-btn" id="btnAddTextField" title="Inserir campo de texto no centro da página">
-            + Inserir texto
+          <button type="button" class="tool-btn tool-btn--quick-text" id="btnAddTextField" title="Inserir campo de texto na página atual">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+            <span class="tool-label">+ Texto</span>
           </button>
 
           <div class="toolbar-divider" aria-hidden="true"></div>
 
           <div class="tool-group" role="group" aria-label="Histórico de alterações">
             <button type="button" class="tool-btn" id="btnUndo" disabled title="Desfazer (Ctrl+Z)" aria-label="Desfazer">
-              ↶ Desfazer
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+              <span class="tool-label tool-label--desktop">Desfazer</span>
             </button>
             <button type="button" class="tool-btn" id="btnRedo" disabled title="Refazer (Ctrl+Y)" aria-label="Refazer">
-              ↷ Refazer
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"/></svg>
+              <span class="tool-label tool-label--desktop">Refazer</span>
             </button>
           </div>
 
           <div class="toolbar-spacer"></div>
 
           <div class="tool-group" role="group" aria-label="Controle de zoom">
-            <button type="button" class="tool-btn" id="btnZoomOut" title="Diminuir zoom (-)" aria-label="Diminuir zoom">−</button>
+            <button type="button" class="tool-btn" id="btnZoomOut" title="Diminuir zoom (-)" aria-label="Diminuir zoom">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+            </button>
             <span class="zoom-label" id="zoomLabel" aria-live="polite">100%</span>
-            <button type="button" class="tool-btn" id="btnZoomIn" title="Aumentar zoom (+)" aria-label="Aumentar zoom">+</button>
+            <button type="button" class="tool-btn" id="btnZoomIn" title="Aumentar zoom (+)" aria-label="Aumentar zoom">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+            </button>
             <button type="button" class="tool-btn" id="btnZoomFit" title="Ajustar página à largura">Ajustar</button>
           </div>
 
-          <div class="page-control" aria-label="Navegação de páginas">
-            <button type="button" class="tool-btn" id="btnPrevPage" title="Página anterior (PageUp)" aria-label="Página anterior">‹</button>
-            <label for="sigPage">Pág.</label>
+          <div class="page-control tool-group" aria-label="Navegação de páginas">
+            <button type="button" class="tool-btn" id="btnPrevPage" title="Página anterior (PageUp)" aria-label="Página anterior">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+            <label for="sigPage" class="sr-only">Página atual</label>
             <input type="number" class="input input-sm" id="sigPage" min="1" value="1" aria-label="Número da página atual" />
-            <span id="totalPagesLabel">/ 1</span>
-            <button type="button" class="tool-btn" id="btnNextPage" title="Próxima página (PageDown)" aria-label="Próxima página">›</button>
+            <span class="page-total" id="totalPagesLabel">/ 1</span>
+            <button type="button" class="tool-btn" id="btnNextPage" title="Próxima página (PageDown)" aria-label="Próxima página">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
           </div>
         </div>
 
-        <!-- Workspace de 3 painéis -->
+        <!-- Workspace: Landscape = Thumbnails | Document | Properties; Portrait/Phone = Document + Bottom Sheets -->
         <div class="editor-workspace">
 
-          <!-- PAINEL ESQUERDO: Signatário + Desenho + Páginas -->
-          <aside class="editor-panel" aria-label="Signatários, assinatura e páginas">
+          <!-- PAINEL ESQUERDO (Landscape) / BOTTOM SHEET (Portrait & Phones): Miniaturas de Páginas -->
+          <aside class="editor-panel editor-panel--thumbnails glass-surface" id="panelThumbnails" aria-label="Miniaturas das páginas">
+            <div class="sheet-handle-bar" aria-hidden="true"><span></span></div>
             <div class="panel-heading">
-              <span>Signatários</span>
-            </div>
-            <div class="signer-tabs" id="signerTabs"></div>
-
-            <div class="panel-heading">
-              <span>Desenhar assinatura</span>
-            </div>
-            <div class="canvas-wrap">
-              <canvas id="sigCanvas" width="400" height="160" aria-label="Área para desenhar assinatura"></canvas>
-              <div class="canvas-hint" id="canvasHint">Desenhe sua assinatura aqui</div>
-            </div>
-            <div class="pad-actions">
-              <button type="button" class="btn btn-secondary btn-sm" id="btnClearCanvas">Limpar</button>
-              <button type="button" class="btn btn-primary btn-sm" id="btnApplySignature" style="flex:1">
-                Aplicar assinatura →
-              </button>
-            </div>
-
-            <hr class="divider" />
-
-            <div class="panel-heading">
-              <span>Páginas do documento</span>
+              <span>Páginas</span>
+              <div class="panel-heading-actions">
+                <span class="badge badge--neutral" id="thumbTotalBadge">1</span>
+                <button type="button" class="icon-btn sheet-close-btn" data-close-sheet="thumbnails" aria-label="Fechar painel de páginas">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+              </div>
             </div>
             <div class="page-pills" id="pagePills" role="list"></div>
           </aside>
 
-          <!-- PAINEL CENTRAL: PDF -->
+          <!-- PAINEL CENTRAL: Documento PDF -->
           <div class="pdf-stage-card">
             <div class="pdf-preview-wrap" id="pdfPreview" aria-label="Visualização do documento PDF">
               <div class="pdf-preview-bg" id="pdfLoadingEmpty">
-                <span aria-hidden="true">📄</span>
+                <span class="empty-doc-icon" aria-hidden="true">
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                </span>
                 <span id="placementHint">Carregando páginas do PDF...</span>
               </div>
 
@@ -249,96 +305,186 @@
                   <div id="sigMarker" class="sig-marker" tabindex="0" role="region" aria-label="Caixa da assinatura atual">
                     <span class="sig-marker-badge" id="sigMarkerBadge">Assinatura</span>
                     <img id="sigMarkerPreviewImg" alt="Prévia da assinatura desenhada" style="display:none" />
-                    <div class="box-resize-handle" title="Arraste para redimensionar"></div>
+                    <div class="box-resize-handle" title="Arraste para redimensionar" aria-label="Redimensionar caixa de assinatura"></div>
                   </div>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- PAINEL DIREITO: Propriedades e Lista de Campos -->
-          <aside class="editor-panel editor-panel--properties" aria-label="Propriedades do campo selecionado">
-            <div class="panel-heading">
-              <span>Propriedades</span>
-              <span class="badge badge--amber" id="selectedTypeBadge" style="display:none"></span>
+          <!-- PAINEL DIREITO (Landscape) / BOTTOM SHEET (Portrait & Phones): Assinatura & Propriedades -->
+          <aside class="editor-panel editor-panel--properties glass-surface" id="panelInspector" aria-label="Assinatura e propriedades">
+            <div class="sheet-handle-bar" aria-hidden="true"><span></span></div>
+            <div class="panel-heading panel-heading--inspector">
+              <div class="inspector-tabs" role="tablist" aria-label="Seções do painel">
+                <button type="button" class="inspector-tab active" id="tabInspectorSign" role="tab" aria-selected="true" data-inspector-tab="sign">Assinatura</button>
+                <button type="button" class="inspector-tab" id="tabInspectorProps" role="tab" aria-selected="false" data-inspector-tab="props">Propriedades</button>
+              </div>
+              <button type="button" class="icon-btn sheet-close-btn" data-close-sheet="inspector" aria-label="Fechar painel">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              </button>
             </div>
 
-            <div class="empty-state" id="propertiesEmpty">
-              Selecione um campo no PDF para editar texto, tamanho da fonte, cor, duplicar ou excluir.
-              <br /><br />
-              Você também pode arrastar <strong>Assinatura</strong> ou <strong>Campo de texto</strong> da barra superior para o PDF.
+            <!-- SEÇÃO 1: Signatários e Desenho de Assinatura -->
+            <div class="inspector-section active" id="inspectorSignSection" role="tabpanel" aria-labelledby="tabInspectorSign">
+              <div class="sub-heading">
+                <span>Signatários</span>
+              </div>
+              <div class="signer-tabs" id="signerTabs"></div>
+
+              <div class="sub-heading">
+                <span>Desenhar assinatura</span>
+                <button type="button" class="btn-link" id="btnExpandCanvas" title="Abrir quadro em tamanho maior">Ampliar</button>
+              </div>
+              <div class="canvas-wrap">
+                <canvas id="sigCanvas" aria-label="Área para desenhar assinatura"></canvas>
+                <div class="canvas-baseline" aria-hidden="true"></div>
+                <div class="canvas-hint" id="canvasHint">Desenhe com dedo, stylus ou mouse</div>
+              </div>
+              <div class="pad-actions">
+                <button type="button" class="btn btn-ghost btn-sm" id="btnUndoStroke" aria-label="Desfazer último traço" title="Desfazer traço">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnClearCanvas">Limpar</button>
+                <button type="button" class="btn btn-primary btn-sm" id="btnApplySignature" style="flex:1">
+                  Aplicar assinatura
+                </button>
+              </div>
             </div>
 
-            <!-- Propriedades de Campo de Texto -->
-            <div class="prop-group" id="textFieldProps" style="display:none">
-              <div>
-                <label class="field-label" for="propTextInput">Conteúdo do campo</label>
-                <textarea id="propTextInput" class="input" rows="3" placeholder="Digite o conteúdo..."></textarea>
+            <!-- SEÇÃO 2: Propriedades do Campo e Lista de Campos -->
+            <div class="inspector-section" id="inspectorPropsSection" role="tabpanel" aria-labelledby="tabInspectorProps">
+              <div class="sub-heading">
+                <span>Seleção atual</span>
+                <span class="badge badge--neutral" id="selectedTypeBadge" style="display:none"></span>
               </div>
 
-              <div class="prop-row-2">
+              <div class="empty-state" id="propertiesEmpty">
+                Toque em um campo de texto ou na caixa de assinatura sobre o PDF para editar suas propriedades.
+              </div>
+
+              <!-- Propriedades de Campo de Texto -->
+              <div class="prop-group" id="textFieldProps" style="display:none">
                 <div>
-                  <label class="field-label" for="propFontSize">Tamanho da fonte</label>
-                  <div class="tool-group" style="width:100%;justify-content:space-between">
-                    <button type="button" class="tool-btn" id="propFontDec" aria-label="Diminuir fonte">A-</button>
-                    <span id="propFontSize" class="zoom-label">12pt</span>
-                    <button type="button" class="tool-btn" id="propFontInc" aria-label="Aumentar fonte">A+</button>
+                  <label class="field-label" for="propTextInput">Conteúdo do campo</label>
+                  <textarea id="propTextInput" class="input" rows="3" placeholder="Digite o conteúdo..."></textarea>
+                </div>
+
+                <div class="prop-row-2">
+                  <div>
+                    <label class="field-label" for="propFontSize">Tamanho</label>
+                    <div class="stepper-control">
+                      <button type="button" class="tool-btn" id="propFontDec" aria-label="Diminuir fonte">A-</button>
+                      <span id="propFontSize" class="zoom-label">12pt</span>
+                      <button type="button" class="tool-btn" id="propFontInc" aria-label="Aumentar fonte">A+</button>
+                    </div>
+                  </div>
+                  <div>
+                    <span class="field-label">Cor da tinta</span>
+                    <div class="color-swatches" id="propColorSwatches">
+                      <button type="button" class="swatch-btn" data-color="#111111" style="background:#111111" aria-label="Preto"></button>
+                      <button type="button" class="swatch-btn" data-color="#1E3A8A" style="background:#1E3A8A" aria-label="Azul Caneta"></button>
+                      <button type="button" class="swatch-btn" data-color="#065F46" style="background:#065F46" aria-label="Verde Escuro"></button>
+                      <input type="color" id="propColorCustom" value="#111111" aria-label="Escolher outra cor" title="Outra cor" class="color-custom-input" />
+                    </div>
                   </div>
                 </div>
-                <div>
-                  <span class="field-label">Cor do texto</span>
-                  <div class="color-swatches" id="propColorSwatches">
-                    <button type="button" class="swatch-btn" data-color="#111111" style="background:#111111" aria-label="Preto"></button>
-                    <button type="button" class="swatch-btn" data-color="#000022" style="background:#000022" aria-label="Azul Prússia"></button>
-                    <button type="button" class="swatch-btn" data-color="#004F2D" style="background:#004F2D" aria-label="Verde Escuro"></button>
-                    <input type="color" id="propColorCustom" value="#111111" aria-label="Escolher outra cor" title="Outra cor" style="width:24px;height:24px;border:none;padding:0;background:transparent;cursor:pointer" />
-                  </div>
+
+                <div class="field-meta-line" id="propPosInfo">Posição: —</div>
+
+                <div class="prop-row-2">
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnPropDuplicate" title="Duplicar (Ctrl+D)">Duplicar</button>
+                  <button type="button" class="btn btn-danger btn-sm" id="btnPropDelete" title="Excluir (Delete)">Excluir</button>
                 </div>
               </div>
 
-              <div class="field-label" id="propPosInfo">Posição: —</div>
-
-              <div class="prop-row-2">
-                <button type="button" class="btn btn-secondary btn-sm" id="btnPropDuplicate" title="Duplicar (Ctrl+D)">Duplicar</button>
-                <button type="button" class="btn btn-danger btn-sm" id="btnPropDelete" title="Excluir (Delete)">Excluir</button>
+              <!-- Propriedades da Assinatura -->
+              <div class="prop-group" id="signatureProps" style="display:none">
+                <div class="field-meta-line">Signatário: <strong id="propSigSigner">—</strong></div>
+                <div class="field-meta-line" id="propSigPosInfo">Posição: —</div>
+                <div class="prop-row-2">
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnPropSigCenter">Centralizar</button>
+                  <button type="button" class="btn btn-danger btn-sm" id="btnPropSigClear">Remover caixa</button>
+                </div>
               </div>
-            </div>
 
-            <!-- Propriedades da Assinatura -->
-            <div class="prop-group" id="signatureProps" style="display:none">
-              <div class="field-label">Signatário: <strong id="propSigSigner">—</strong></div>
-              <div class="field-label" id="propSigPosInfo">Posição: —</div>
-              <div class="prop-row-2">
-                <button type="button" class="btn btn-secondary btn-sm" id="btnPropSigCenter">Centralizar</button>
-                <button type="button" class="btn btn-danger btn-sm" id="btnPropSigClear">Remover caixa</button>
+              <hr class="divider" />
+
+              <div class="sub-heading">
+                <span>Campos nesta página</span>
+                <span class="badge badge--neutral" id="pageFieldsCountBadge">0</span>
               </div>
+              <div class="fields-list" id="fieldsList"></div>
+
+              <p class="shortcut-hint">
+                <strong>Atalhos:</strong> Setas movem · Ctrl+D duplica · Del exclui · Ctrl+Z/Y desfaz/refaz · +/- zoom · PageUp/Down troca página.
+              </p>
             </div>
-
-            <hr class="divider" />
-
-            <div class="panel-heading">
-              <span>Campos nesta página</span>
-              <span class="badge badge--spruce" id="pageFieldsCountBadge">0</span>
-            </div>
-            <div class="fields-list" id="fieldsList"></div>
-
-            <p class="shortcut-hint">
-              <strong>Atalhos:</strong> Setas movem o campo · Ctrl+D duplica · Del exclui · Ctrl+Z/Y desfaz/refaz · +/- zoom · PageUp/Down troca página.
-            </p>
           </aside>
 
         </div>
 
-        <div class="btn-group">
-          <button type="button" class="btn btn-secondary" id="btnBackToSigners">← Alterar signatários</button>
-          <button type="button" class="btn btn-primary" id="btnGoReview">Revisar documento →</button>
+        <!-- Quick Non-Zooming Text Bar (Mobile & Tablet Touch) -->
+        <div class="quick-text-bar glass-surface" id="quickTextBar" role="region" aria-label="Edição rápida de texto" aria-hidden="true">
+          <div class="quick-text-top">
+            <label for="quickTextInput" class="sr-only">Texto do campo selecionado</label>
+            <textarea id="quickTextInput" class="input quick-text-input" rows="2" placeholder="Digite o texto aqui..."></textarea>
+            <button type="button" class="btn btn-primary btn-sm quick-done-btn" id="btnQuickTextDone">OK</button>
+          </div>
+          <div class="quick-text-actions">
+            <div class="stepper-control stepper-control--compact">
+              <button type="button" class="tool-btn" id="quickFontDec" aria-label="Diminuir fonte">A-</button>
+              <span id="quickFontSize" class="zoom-label">12pt</span>
+              <button type="button" class="tool-btn" id="quickFontInc" aria-label="Aumentar fonte">A+</button>
+            </div>
+            <div class="quick-text-right">
+              <button type="button" class="btn btn-secondary btn-sm" id="btnQuickMoreProps">Mais opções</button>
+              <button type="button" class="btn btn-danger btn-sm" id="btnQuickDelete" aria-label="Excluir campo">Excluir</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Floating Mobile/Portrait Bottom Dock (Liquid Glass) -->
+        <nav class="floating-dock glass-surface" id="floatingDock" aria-label="Barra rápida do editor">
+          <button type="button" class="dock-btn" id="dockOpenSign" aria-label="Desenhar ou posicionar assinatura">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            <span>Assinar</span>
+          </button>
+          <button type="button" class="dock-btn dock-btn--accent" id="dockAddText" aria-label="Adicionar campo de texto">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+            <span>+ Texto</span>
+          </button>
+          <button type="button" class="dock-btn" id="dockOpenPages" aria-label="Abrir páginas">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="9" rx="1"/><rect x="3" y="15" width="7" height="6" rx="1"/><rect x="14" y="15" width="7" height="6" rx="1"/></svg>
+            <span>Páginas</span>
+          </button>
+          <button type="button" class="dock-btn" id="dockOpenProps" aria-label="Propriedades e lista de campos">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+            <span>Campos</span>
+          </button>
+          <button type="button" class="dock-btn dock-btn--primary" id="dockReview" aria-label="Revisar documento">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+            <span>Revisar</span>
+          </button>
+        </nav>
+
+        <!-- Editor Footer Navigation (Landscape / Desktop) -->
+        <div class="btn-group editor-footer-nav">
+          <button type="button" class="btn btn-secondary" id="btnBackToSigners">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+            <span>Alterar signatários</span>
+          </button>
+          <button type="button" class="btn btn-primary" id="btnGoReview">
+            <span>Revisar documento</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+          </button>
         </div>
       </div>
     </section>
 
     <!-- PASSO 4: REVISAR -->
     <section class="step-panel" id="step-review" aria-labelledby="reviewTitle" aria-hidden="true">
-      <div class="card card--narrow">
+      <div class="card card--narrow glass-surface">
         <span class="section-label">Passo 4 de 5</span>
         <h2 class="card-title" id="reviewTitle">Revise antes de gerar o PDF final</h2>
         <p class="card-desc">Após finalizar, as assinaturas e os textos preenchidos serão gravados permanentemente no documento.</p>
@@ -348,7 +494,7 @@
         <div class="review-grid">
           <div class="review-box">
             <h3>Documento e Signatários</h3>
-            <p class="field-label" id="reviewDocSummary" style="margin-bottom:10px"></p>
+            <p class="field-meta-line" id="reviewDocSummary" style="margin-bottom:12px"></p>
             <ul class="review-list" id="reviewSignersList"></ul>
           </div>
           <div class="review-box">
@@ -358,41 +504,52 @@
         </div>
 
         <div class="btn-group">
-          <button type="button" class="btn btn-secondary" id="btnBackToEditor">← Voltar ao editor</button>
-          <button type="button" class="btn btn-primary" id="btnFinalizeDoc">Confirmar e gerar PDF →</button>
+          <button type="button" class="btn btn-secondary" id="btnBackToEditor">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+            <span>Voltar ao editor</span>
+          </button>
+          <button type="button" class="btn btn-primary" id="btnFinalizeDoc">
+            <span>Confirmar e gerar PDF</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+          </button>
         </div>
       </div>
     </section>
 
     <!-- PASSO 5: CONCLUÍDO -->
     <section class="step-panel" id="step-done" aria-labelledby="doneTitle" aria-hidden="true">
-      <div class="card card--narrow done-card">
-        <div class="done-icon" aria-hidden="true">✓</div>
-        <h2 class="card-title" id="doneTitle">Documento finalizado com sucesso!</h2>
+      <div class="card card--narrow done-card glass-surface">
+        <div class="done-icon" aria-hidden="true">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+        </div>
+        <span class="section-label">Passo 5 de 5</span>
+        <h2 class="card-title" id="doneTitle">Documento finalizado com sucesso</h2>
         <p class="card-desc" style="margin-bottom:0">Todas as assinaturas e campos preenchidos foram incorporados ao PDF.</p>
 
         <div class="done-meta">
-          <div>
+          <div class="done-meta-item done-meta-item--hash">
             <div class="meta-label">Hash SHA-256</div>
             <div class="meta-value" id="doneHash">—</div>
-            <button type="button" class="btn btn-ghost btn-sm" id="btnCopyHash" style="margin-top:4px">Copiar hash</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnCopyHash">Copiar hash</button>
           </div>
-          <div>
+          <div class="done-meta-item">
             <div class="meta-label">Tamanho</div>
             <div class="meta-value" id="doneSize">—</div>
           </div>
-          <div>
+          <div class="done-meta-item">
             <div class="meta-label">Páginas</div>
             <div class="meta-value" id="donePages">—</div>
           </div>
         </div>
 
-        <div class="btn-group" style="justify-content:center">
+        <div class="btn-group btn-group--center">
           <a class="btn btn-primary" id="downloadLink" href="#" download>
-            ↓ Baixar PDF assinado
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Baixar PDF assinado</span>
           </a>
           <button type="button" class="btn btn-secondary" id="btnNewDoc">
-            + Novo documento
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <span>Novo documento</span>
           </button>
         </div>
       </div>

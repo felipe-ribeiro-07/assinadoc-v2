@@ -6,13 +6,18 @@ function parseAllowedOrigin(raw) {
   return parts.length === 1 ? parts[0] : parts;
 }
 
+const STORAGE_ROOT = process.env.STORAGE_ROOT
+  ? path.resolve(process.env.STORAGE_ROOT)
+  : path.join(__dirname, '../../storage');
+
 module.exports = {
   PORT: Number(process.env.PORT) || 3001,
   ALLOWED_ORIGIN: parseAllowedOrigin(process.env.ALLOWED_ORIGIN),
 
-  STORAGE_ROOT: process.env.STORAGE_ROOT
-    ? path.resolve(process.env.STORAGE_ROOT)
-    : path.join(__dirname, '../../storage'),
+  STORAGE_ROOT,
+  SIGNED_DIR: process.env.SIGNED_DIR
+    ? path.resolve(process.env.SIGNED_DIR)
+    : path.join(STORAGE_ROOT, 'signed'),
 
   RATE_LIMIT: {
     windowMs: 15 * 60 * 1000,

@@ -64,7 +64,7 @@ const UploadController = {
     if (fileInput) fileInput.value = '';
     if (dropzone) dropzone.classList.remove('has-file');
     if (bar) bar.style.display = 'none';
-    if (label) label.textContent = 'Arraste o PDF aqui ou clique para selecionar';
+    if (label) label.textContent = 'Arraste o PDF aqui ou toque para selecionar';
     if (btnUpload) btnUpload.disabled = true;
     setInlineAlert('uploadAlert', '');
   },

@@ -2,7 +2,7 @@
 
 Aplicação web para envio de PDFs, cadastro de signatários, inserção de campos de texto preenchíveis em múltiplas páginas, desenho/posicionamento de assinaturas e geração do documento final com hash SHA-256.
 
-O projeto funciona **sem banco de dados**, armazenando sessões e documentos diretamente em disco (`storage/`), persistidos em volume Docker.
+O projeto funciona **sem banco de dados**, armazenando sessões e documentos diretamente em disco na pasta `projeto_assinatura_caisp-main/storage/` (com os PDFs assinados em `projeto_assinatura_caisp-main/storage/signed/`), mapeada diretamente para o container Docker.
 
 ---
 
@@ -58,7 +58,7 @@ docker compose up --build -d
 docker compose down
 ```
 
-> **Importante:** Não use `docker compose down -v` se quiser manter os PDFs enviados e assinados salvos no volume `storage_data`.
+> **Onde ficam os documentos assinados:** Os PDFs finalizados são salvos localmente em `projeto_assinatura_caisp-main/storage/signed/` (tanto rodando com Docker quanto localmente) e continuam preservados na pasta mesmo após `docker compose down`.
 
 ---
 

@@ -4,6 +4,13 @@
  */
 
 const STEP_ORDER = ['upload', 'signers', 'sign', 'review', 'done'];
+const STEP_LABELS = {
+  upload: 'Documento',
+  signers: 'Signatários',
+  sign: 'Editar e Assinar',
+  review: 'Revisar',
+  done: 'Baixar',
+};
 
 // ─── Steps ────────────────────────────────────────────────────────────────────
 
@@ -27,12 +34,23 @@ export function showStep(step) {
     if (!el) return;
     el.classList.remove('active', 'done');
     el.removeAttribute('aria-current');
-    if (i < idx) el.classList.add('done');
+    const numEl = el.querySelector('.step-num');
+    if (i < idx) {
+      el.classList.add('done');
+      if (numEl) numEl.textContent = '✓';
+    } else {
+      if (numEl) numEl.textContent = String(i + 1);
+    }
     if (i === idx) {
       el.classList.add('active');
       el.setAttribute('aria-current', 'step');
     }
   });
+
+  const countEl = document.getElementById('mobileStepCount');
+  const titleEl = document.getElementById('mobileStepTitle');
+  if (countEl && idx >= 0) countEl.textContent = `Passo ${idx + 1} de ${STEP_ORDER.length}`;
+  if (titleEl) titleEl.textContent = STEP_LABELS[step] || '';
 }
 
 // ─── Loading ──────────────────────────────────────────────────────────────────
@@ -73,6 +91,7 @@ export function showToast(message, type = 'info') {
 
   const icons = { success: '✓', error: '✕', info: 'ℹ' };
   const iconEl = document.createElement('span');
+  iconEl.setAttribute('aria-hidden', 'true');
   iconEl.textContent = icons[type] || 'ℹ';
   const msgEl = document.createElement('span');
   msgEl.textContent = message;
@@ -83,12 +102,12 @@ export function showToast(message, type = 'info') {
 
   setTimeout(() => {
     toast.style.opacity = '0';
-    toast.style.transition = 'opacity 250ms ease';
-    setTimeout(() => toast.remove(), 260);
-  }, 3800);
+    toast.style.transition = 'opacity 220ms ease';
+    setTimeout(() => toast.remove(), 230);
+  }, 3600);
 }
 
-// ─── Confirmation Dialog ──────────────────────────────────────────────────────
+// ─── Confirmation Dialog (with Focus Trap) ────────────────────────────────────
 
 export function confirmAction({
   title = 'Confirmar ação',
@@ -141,6 +160,20 @@ export function confirmAction({
       if (e.key === 'Escape') {
         e.preventDefault();
         cleanup(false);
+        return;
+      }
+      if (e.key === 'Tab') {
+        const focusables = [btnCancel, btnOk].filter(el => !el.disabled);
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
 
@@ -166,7 +199,18 @@ export function renderSignersList(signers, { onRemove, onChange }) {
     const emailId = `signer-email-${s.id}`;
 
     row.innerHTML = `
-      <div class="signer-index" aria-hidden="true">${i + 1}</div>
+      <div class="signer-row-head">
+        <div class="signer-index" aria-hidden="true">${i + 1}</div>
+        <button
+          type="button"
+          class="btn-remove"
+          data-id="${s.id}"
+          aria-label="Remover signatário ${i + 1}"
+          title="Remover signatário"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
       <div>
         <label class="field-label" for="${nameId}">Nome completo *</label>
         <input
@@ -190,13 +234,6 @@ export function renderSignersList(signers, { onRemove, onChange }) {
           data-field="email"
         />
       </div>
-      <button
-        type="button"
-        class="btn-remove"
-        data-id="${s.id}"
-        aria-label="Remover signatário ${i + 1}"
-        title="Remover signatário"
-      >✕</button>
     `;
 
     const nameInput = row.querySelector('.signer-name');
@@ -242,15 +279,21 @@ export function renderSignStep(signer, allSigners, pageCount, alreadySigned, onS
   }
 
   const btnApply = document.getElementById('btnApplySignature');
-  const btnReview = document.getElementById('btnGoReview');
   if (btnApply) {
     btnApply.textContent = alreadySigned
-      ? `Atualizar assinatura de ${signer.name}`
-      : `Aplicar assinatura de ${signer.name} →`;
+      ? `Atualizar assinatura`
+      : `Aplicar assinatura`;
+    btnApply.setAttribute(
+      'aria-label',
+      alreadySigned
+        ? `Atualizar assinatura de ${signer.name}`
+        : `Aplicar assinatura de ${signer.name}`
+    );
   }
-  if (btnReview) {
-    const allDone = allSigners.length > 0 && allSigners.every(s => s.status === 'signed');
-    btnReview.className = allDone ? 'btn btn-primary' : 'btn btn-secondary';
+
+  const modalSigner = document.getElementById('signatureModalSigner');
+  if (modalSigner) {
+    modalSigner.textContent = `Assinatura de ${signer.name} · Use o dedo, stylus ou mouse`;
   }
 }
 

@@ -17,7 +17,7 @@ services:
     ports:
       - "${BACKEND_PORT:-3001}:3001"
     volumes:
-      - storage_data:/app/storage
+      - ${STORAGE_DIR:-./projeto_assinatura_caisp-main/storage}:/app/storage
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 10s
@@ -41,6 +41,3 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-
-volumes:
-  storage_data:

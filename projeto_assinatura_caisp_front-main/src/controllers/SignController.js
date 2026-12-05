@@ -15,6 +15,7 @@ import {
   applyBoxStyle,
   attachBoxInteractions,
   centerBoxAtNormalizedPoint,
+  clamp,
   clampNormalizedBox,
   clientPointToNormalized,
 } from '../utils/positioning.js';
@@ -22,8 +23,9 @@ import {
 const SignController = {
   _initialized: false,
   _loadedDocId: null,
+  _thumbnailsDocId: null,
   _currentPage: 1,
-  _mode: 'sign', // 'sign' | 'text'
+  _mode: 'sign', // 'select' | 'sign' | 'text'
   _zoom: 1,
   _sigBox: null,
   _sigSelected: false,
@@ -33,17 +35,27 @@ const SignController = {
   _pageVisualHeight: 842,
   _pdfDoc: null,
   _pdfDocUrl: null,
-  _resizeObserver: null,
+  _renderTask: null,
+  _renderSeq: 0,
+  _stageResizeObserver: null,
+  _previewResizeObserver: null,
+  _lastPreviewWidth: 0,
+  _resizeTimer: null,
+  _activeSheet: null, // 'thumbnails' | 'inspector' | null
+  _inspectorTab: 'sign', // 'sign' | 'props'
   _history: new EditorHistory(40),
 
   init() {
     if (!this._initialized) {
       this._bindEvents();
+      this._bindPinchAndPan();
+      this._bindViewportKeyboardGuard();
       this._initialized = true;
     }
 
     if (this._loadedDocId !== AppState.docId) {
       this._loadedDocId = AppState.docId;
+      this._thumbnailsDocId = null;
       this._currentPage = 1;
       this._zoom = 1;
       this._mode = 'sign';
@@ -55,6 +67,7 @@ const SignController = {
       this._updateModeUI();
       this._updateZoomUI();
       this._updateHistoryUI();
+      this._switchInspectorTab('sign');
       this._renderCurrentSigner();
     } else {
       this._syncPageControls();
@@ -135,6 +148,134 @@ const SignController = {
     }
   },
 
+  _isDesktopLandscape() {
+    return window.matchMedia('(min-width: 960px) and (orientation: landscape), (min-width: 1120px)').matches;
+  },
+
+  _openSheet(sheetName, inspectorTab = null) {
+    if (this._isDesktopLandscape()) {
+      if (sheetName === 'inspector' && inspectorTab) {
+        this._switchInspectorTab(inspectorTab);
+      }
+      return;
+    }
+
+    const backdrop = document.getElementById('sheetBackdrop');
+    const thumbPanel = document.getElementById('panelThumbnails');
+    const inspPanel = document.getElementById('panelInspector');
+
+    this._closeQuickTextBar();
+    thumbPanel?.classList.remove('is-sheet-open');
+    inspPanel?.classList.remove('is-sheet-open');
+
+    if (sheetName === 'thumbnails') {
+      thumbPanel?.classList.add('is-sheet-open');
+      this._activeSheet = 'thumbnails';
+    } else if (sheetName === 'inspector') {
+      if (inspectorTab) this._switchInspectorTab(inspectorTab);
+      inspPanel?.classList.add('is-sheet-open');
+      this._activeSheet = 'inspector';
+      if (this._inspectorTab === 'sign') {
+        requestAnimationFrame(() => CanvasController.refreshAll());
+      }
+    }
+
+    backdrop?.classList.add('is-open');
+    backdrop?.setAttribute('aria-hidden', 'false');
+  },
+
+  _closeSheets() {
+    const backdrop = document.getElementById('sheetBackdrop');
+    const thumbPanel = document.getElementById('panelThumbnails');
+    const inspPanel = document.getElementById('panelInspector');
+
+    this._closeQuickTextBar();
+    thumbPanel?.classList.remove('is-sheet-open');
+    inspPanel?.classList.remove('is-sheet-open');
+    backdrop?.classList.remove('is-open');
+    backdrop?.setAttribute('aria-hidden', 'true');
+    this._activeSheet = null;
+  },
+
+  _switchInspectorTab(tab) {
+    this._inspectorTab = tab === 'props' ? 'props' : 'sign';
+    const tabSign = document.getElementById('tabInspectorSign');
+    const tabProps = document.getElementById('tabInspectorProps');
+    const secSign = document.getElementById('inspectorSignSection');
+    const secProps = document.getElementById('inspectorPropsSection');
+
+    const isSign = this._inspectorTab === 'sign';
+    tabSign?.classList.toggle('active', isSign);
+    tabSign?.setAttribute('aria-selected', isSign ? 'true' : 'false');
+    tabProps?.classList.toggle('active', !isSign);
+    tabProps?.setAttribute('aria-selected', !isSign ? 'true' : 'false');
+
+    secSign?.classList.toggle('active', isSign);
+    secProps?.classList.toggle('active', !isSign);
+
+    if (isSign) {
+      requestAnimationFrame(() => CanvasController.refreshAll());
+    }
+  },
+
+  _openExpandedSignatureModal() {
+    const modal = document.getElementById('signatureModal');
+    if (!modal) return;
+    modal.classList.add('is-open');
+    modal.setAttribute('aria-hidden', 'false');
+    CanvasController.attachCanvas('sigCanvasExpanded', 'canvasHintExpanded');
+    requestAnimationFrame(() => {
+      CanvasController.refreshAll();
+      document.getElementById('btnDoneSigModal')?.focus();
+    });
+  },
+
+  _closeExpandedSignatureModal() {
+    const modal = document.getElementById('signatureModal');
+    if (!modal) return;
+    modal.classList.remove('is-open');
+    modal.setAttribute('aria-hidden', 'true');
+    CanvasController.refreshAll();
+  },
+
+  _openQuickTextBar() {
+    if (this._isDesktopLandscape()) return;
+    const bar = document.getElementById('quickTextBar');
+    const input = document.getElementById('quickTextInput');
+    const field = TextFieldsController.getSelectedField();
+    if (!bar || !field) return;
+
+    this._closeSheets();
+    bar.classList.add('is-open');
+    bar.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('quick-text-open');
+
+    if (input) {
+      input.value = field.text || '';
+      const fontLabel = document.getElementById('quickFontSize');
+      if (fontLabel) fontLabel.textContent = `${field.fontSize}pt`;
+      requestAnimationFrame(() => {
+        try {
+          input.focus({ preventScroll: true });
+        } catch {
+          input.focus();
+        }
+      });
+    }
+  },
+
+  _closeQuickTextBar() {
+    const bar = document.getElementById('quickTextBar');
+    const input = document.getElementById('quickTextInput');
+    if (!bar) return;
+    if (input && document.activeElement === input) {
+      input.blur();
+    }
+    bar.classList.remove('is-open');
+    bar.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('quick-text-open');
+  },
+
   _bindEvents() {
     TextFieldsController.configure({
       onStateChange: () => this._refreshUI(),
@@ -142,12 +283,95 @@ const SignController = {
       onSelectField: () => {
         this._sigSelected = false;
         this._renderSigMarker();
+        if (this._isDesktopLandscape()) {
+          this._switchInspectorTab('props');
+        }
       },
       onGuides: (gx, gy) => this._showGuides(gx, gy),
+      onOpenProps: () => {
+        if (this._isDesktopLandscape()) {
+          this._switchInspectorTab('props');
+          document.getElementById('propTextInput')?.focus({ preventScroll: true });
+        } else {
+          this._openSheet('inspector', 'props');
+          setTimeout(() => document.getElementById('propTextInput')?.focus({ preventScroll: true }), 220);
+        }
+      },
+      onOpenQuickEdit: () => {
+        this._openQuickTextBar();
+      },
+    });
+
+    // Inspector tabs & bottom sheets
+    document.querySelectorAll('[data-inspector-tab]').forEach(btn => {
+      btn.addEventListener('click', () => this._switchInspectorTab(btn.dataset.inspectorTab));
+    });
+
+    document.querySelectorAll('[data-close-sheet]').forEach(btn => {
+      btn.addEventListener('click', () => this._closeSheets());
+    });
+
+    document.getElementById('sheetBackdrop')?.addEventListener('click', () => this._closeSheets());
+
+    // Mobile/Portrait Floating Dock
+    document.getElementById('dockAddText')?.addEventListener('click', () => {
+      this._setMode('text');
+      const stage = document.getElementById('pdfPageStage');
+      const overlay = document.getElementById('pdfOverlay');
+      if (stage && overlay) {
+        TextFieldsController.createQuickField(
+          this._currentPage,
+          overlay,
+          stage,
+          this._pageVisualWidth,
+          () => (this._sigBox ? [this._sigBox] : [])
+        );
+      }
+    });
+    document.getElementById('dockOpenPages')?.addEventListener('click', () => this._openSheet('thumbnails'));
+    document.getElementById('dockOpenSign')?.addEventListener('click', () => {
+      this._setMode('sign');
+      this._openSheet('inspector', 'sign');
+    });
+    document.getElementById('dockOpenProps')?.addEventListener('click', () => this._openSheet('inspector', 'props'));
+    document.getElementById('dockReview')?.addEventListener('click', () => {
+      this._closeQuickTextBar();
+      this._openReview();
+    });
+
+    // Expanded Signature Modal
+    document.getElementById('btnExpandCanvas')?.addEventListener('click', () => this._openExpandedSignatureModal());
+    document.getElementById('btnCloseSigModal')?.addEventListener('click', () => this._closeExpandedSignatureModal());
+    document.getElementById('btnDoneSigModal')?.addEventListener('click', () => this._closeExpandedSignatureModal());
+    document.getElementById('btnUndoStrokeExpanded')?.addEventListener('click', () => {
+      CanvasController.undoStroke();
+      this._refreshUI();
+    });
+    document.getElementById('btnClearCanvasExpanded')?.addEventListener('click', async () => {
+      if (CanvasController.hasStroke()) {
+        const ok = await confirmAction({
+          title: 'Limpar assinatura desenhada',
+          message: 'Deseja apagar o traço atual da assinatura para desenhar novamente?',
+          confirmLabel: 'Limpar',
+          danger: true,
+        });
+        if (!ok) return;
+      }
+      CanvasController.clear();
+      this._refreshUI();
+    });
+    document.getElementById('signatureModal')?.addEventListener('click', (e) => {
+      if (e.target.id === 'signatureModal') this._closeExpandedSignatureModal();
+    });
+
+    // Signature Canvas actions
+    document.getElementById('btnUndoStroke')?.addEventListener('click', () => {
+      CanvasController.undoStroke();
+      this._refreshUI();
     });
 
     document.getElementById('btnClearCanvas')?.addEventListener('click', async () => {
-      if (CanvasController.getDataURL()) {
+      if (CanvasController.hasStroke()) {
         const ok = await confirmAction({
           title: 'Limpar assinatura desenhada',
           message: 'Deseja apagar o traço atual da assinatura para desenhar novamente?',
@@ -161,11 +385,15 @@ const SignController = {
     });
 
     document.getElementById('btnApplySignature')?.addEventListener('click', () => this._apply());
-    document.getElementById('btnBackToSigners')?.addEventListener('click', () => showStep('signers'));
+    document.getElementById('btnBackToSigners')?.addEventListener('click', () => {
+      this._closeSheets();
+      showStep('signers');
+    });
     document.getElementById('btnGoReview')?.addEventListener('click', () => this._openReview());
     document.getElementById('btnBackToEditor')?.addEventListener('click', () => showStep('sign'));
     document.getElementById('btnFinalizeDoc')?.addEventListener('click', () => this._finalize());
 
+    document.getElementById('btnModeSelect')?.addEventListener('click', () => this._setMode('select'));
     document.getElementById('btnModeSign')?.addEventListener('click', () => this._setMode('sign'));
     document.getElementById('btnModeText')?.addEventListener('click', () => this._setMode('text'));
 
@@ -230,7 +458,40 @@ const SignController = {
           this._placeSignatureAtNormalized(rx, ry);
         }
       });
+
+      // Refit PDF cleanly on container resize / orientation change without losing work
+      if (window.ResizeObserver) {
+        this._previewResizeObserver = new ResizeObserver((entries) => {
+          const width = Math.round(entries[0]?.contentRect?.width || 0);
+          if (!width || Math.abs(width - this._lastPreviewWidth) < 8) return;
+          this._lastPreviewWidth = width;
+          if (this._isDesktopLandscape()) {
+            if (this._activeSheet) this._closeSheets();
+            this._closeQuickTextBar();
+          }
+          clearTimeout(this._resizeTimer);
+          this._resizeTimer = setTimeout(() => {
+            if (document.getElementById('step-sign')?.classList.contains('active')) {
+              this._renderPdfPage();
+            }
+          }, 120);
+        });
+        this._previewResizeObserver.observe(previewWrap);
+      }
     }
+
+    window.addEventListener('orientationchange', () => {
+      setTimeout(() => {
+        if (this._isDesktopLandscape()) {
+          if (this._activeSheet) this._closeSheets();
+          this._closeQuickTextBar();
+        }
+        if (document.getElementById('step-sign')?.classList.contains('active')) {
+          this._renderPdfPage();
+          CanvasController.refreshAll();
+        }
+      }, 220);
+    });
 
     // Zoom & Page nav
     document.getElementById('btnZoomIn')?.addEventListener('click', () => this._changeZoom(this._zoom + 0.2));
@@ -242,10 +503,24 @@ const SignController = {
     document.getElementById('btnPrevPage')?.addEventListener('click', () => this._goToPage(this._currentPage - 1));
     document.getElementById('btnNextPage')?.addEventListener('click', () => this._goToPage(this._currentPage + 1));
 
-    // Stage click placement
+    // Stage click placement (smart tap-to-deselect first)
     if (stage && overlay) {
       stage.addEventListener('click', (e) => {
         if (e.target.closest('#sigMarker, .pdf-text-field, .applied-sig-box')) return;
+
+        // If something is currently selected, tap empty PDF space to deselect first
+        const hadSelection = Boolean(TextFieldsController.getSelectedId() || this._sigSelected);
+        if (hadSelection) {
+          this._closeQuickTextBar();
+          TextFieldsController.deselectAll();
+          this._sigSelected = false;
+          this._renderSigMarker();
+          this._refreshUI();
+          return;
+        }
+
+        if (this._mode === 'select') return;
+
         const { rx, ry } = clientPointToNormalized(e.clientX, e.clientY, stage);
 
         if (this._mode === 'text') {
@@ -265,10 +540,10 @@ const SignController = {
       });
 
       if (window.ResizeObserver) {
-        this._resizeObserver = new ResizeObserver(() => {
+        this._stageResizeObserver = new ResizeObserver(() => {
           TextFieldsController.updateProportionalScaling(stage, this._pageVisualWidth);
         });
-        this._resizeObserver.observe(stage);
+        this._stageResizeObserver.observe(stage);
       }
     }
 
@@ -292,6 +567,9 @@ const SignController = {
           this._sigSelected = true;
           this._renderSigMarker();
           this._renderPropertiesPanel();
+          if (this._isDesktopLandscape()) {
+            this._switchInspectorTab('props');
+          }
         },
         onGuides: (gx, gy) => this._showGuides(gx, gy),
         minW: 0.08,
@@ -303,17 +581,171 @@ const SignController = {
     this._bindKeyboardShortcuts();
   },
 
+  _bindPinchAndPan() {
+    const previewWrap = document.getElementById('pdfPreview');
+    const stage = document.getElementById('pdfPageStage');
+    if (!previewWrap || !stage) return;
+
+    let pinchStartDist = 0;
+    let pinchStartZoom = 1;
+    let pinchActive = false;
+    let pinchPendingZoom = 1;
+
+    const getTouchDist = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+    previewWrap.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 2) {
+        pinchActive = true;
+        pinchStartDist = Math.max(10, getTouchDist(e.touches[0], e.touches[1]));
+        pinchStartZoom = this._zoom;
+        pinchPendingZoom = this._zoom;
+      }
+    }, { passive: true });
+
+    previewWrap.addEventListener('touchmove', (e) => {
+      if (!pinchActive || e.touches.length !== 2) return;
+      if (e.cancelable) e.preventDefault();
+
+      const dist = getTouchDist(e.touches[0], e.touches[1]);
+      const ratio = dist / pinchStartDist;
+      pinchPendingZoom = clamp(Math.round(pinchStartZoom * ratio * 100) / 100, 0.5, 2.8);
+      const liveScale = pinchPendingZoom / this._zoom;
+      stage.style.transform = `scale(${liveScale})`;
+    }, { passive: false });
+
+    const finishPinch = () => {
+      if (!pinchActive) return;
+      pinchActive = false;
+      stage.style.transform = '';
+      if (Math.abs(pinchPendingZoom - this._zoom) > 0.04) {
+        this._changeZoom(pinchPendingZoom);
+      }
+    };
+
+    previewWrap.addEventListener('touchend', finishPinch);
+    previewWrap.addEventListener('touchcancel', finishPinch);
+
+    // Trackpad / Ctrl+Wheel zoom
+    let wheelTimer = null;
+    previewWrap.addEventListener('wheel', (e) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const delta = -e.deltaY * 0.005;
+      const next = clamp(Math.round((this._zoom + delta) * 100) / 100, 0.5, 2.8);
+      this._zoom = next;
+      this._updateZoomUI();
+      clearTimeout(wheelTimer);
+      wheelTimer = setTimeout(() => this._renderPdfPage(), 70);
+    }, { passive: false });
+  },
+
+  _bindViewportKeyboardGuard() {
+    if (!window.visualViewport) return;
+
+    const updateKeyboardOffset = () => {
+      const vv = window.visualViewport;
+      const occluded = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      const isKeyboard = occluded > 110;
+      document.documentElement.style.setProperty('--keyboard-offset', `${isKeyboard ? occluded : 0}px`);
+      document.body.classList.toggle('keyboard-open', isKeyboard);
+
+      if (isKeyboard && document.activeElement && document.activeElement.matches('input, textarea')) {
+        const inFixedLayer = Boolean(document.activeElement.closest('.quick-text-bar, .editor-panel, .modal-dialog'));
+        if (!inFixedLayer) {
+          setTimeout(() => {
+            document.activeElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          }, 80);
+        }
+      }
+    };
+
+    window.visualViewport.addEventListener('resize', updateKeyboardOffset);
+    window.visualViewport.addEventListener('scroll', updateKeyboardOffset);
+  },
+
   _bindPropertiesEvents() {
     const stage = document.getElementById('pdfPageStage');
     const overlay = document.getElementById('pdfOverlay');
 
+    let propHistoryCaptured = false;
     const propText = document.getElementById('propTextInput');
     propText?.addEventListener('input', () => {
+      if (!propHistoryCaptured) {
+        this._pushHistory();
+        propHistoryCaptured = true;
+      }
       TextFieldsController.updateSelectedProps(
         { text: propText.value },
         overlay,
         stage,
         this._pageVisualWidth
+      );
+    });
+    propText?.addEventListener('blur', () => {
+      propHistoryCaptured = false;
+    });
+
+    // Quick Text Bar (Mobile & Tablet Touch)
+    let quickHistoryCaptured = false;
+    const quickInput = document.getElementById('quickTextInput');
+    quickInput?.addEventListener('input', () => {
+      if (!quickHistoryCaptured) {
+        this._pushHistory();
+        quickHistoryCaptured = true;
+      }
+      TextFieldsController.updateSelectedProps(
+        { text: quickInput.value },
+        overlay,
+        stage,
+        this._pageVisualWidth
+      );
+    });
+    quickInput?.addEventListener('blur', () => {
+      quickHistoryCaptured = false;
+    });
+
+    document.getElementById('btnQuickTextDone')?.addEventListener('click', () => {
+      this._closeQuickTextBar();
+    });
+
+    document.getElementById('quickFontDec')?.addEventListener('click', () => {
+      const f = TextFieldsController.getSelectedField();
+      if (!f) return;
+      TextFieldsController.updateSelectedProps(
+        { fontSize: Math.max(6, f.fontSize - 2) },
+        overlay,
+        stage,
+        this._pageVisualWidth
+      );
+    });
+
+    document.getElementById('quickFontInc')?.addEventListener('click', () => {
+      const f = TextFieldsController.getSelectedField();
+      if (!f) return;
+      TextFieldsController.updateSelectedProps(
+        { fontSize: Math.min(48, f.fontSize + 2) },
+        overlay,
+        stage,
+        this._pageVisualWidth
+      );
+    });
+
+    document.getElementById('btnQuickMoreProps')?.addEventListener('click', () => {
+      this._closeQuickTextBar();
+      this._openSheet('inspector', 'props');
+    });
+
+    document.getElementById('btnQuickDelete')?.addEventListener('click', async () => {
+      const id = TextFieldsController.getSelectedId();
+      if (!id) return;
+      this._closeQuickTextBar();
+      await TextFieldsController.deleteFieldWithConfirm(
+        id,
+        overlay,
+        stage,
+        this._currentPage,
+        this._pageVisualWidth,
+        () => (this._sigBox ? [this._sigBox] : [])
       );
     });
 
@@ -405,8 +837,28 @@ const SignController = {
 
   _bindKeyboardShortcuts() {
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (document.getElementById('signatureModal')?.classList.contains('is-open')) {
+          e.preventDefault();
+          this._closeExpandedSignatureModal();
+          return;
+        }
+        if (document.getElementById('quickTextBar')?.classList.contains('is-open')) {
+          e.preventDefault();
+          this._closeQuickTextBar();
+          return;
+        }
+        if (this._activeSheet) {
+          e.preventDefault();
+          this._closeSheets();
+          return;
+        }
+      }
+
       const editorActive = document.getElementById('step-sign')?.classList.contains('active');
-      const modalOpen = document.getElementById('confirmModal')?.classList.contains('is-open');
+      const modalOpen =
+        document.getElementById('confirmModal')?.classList.contains('is-open') ||
+        document.getElementById('signatureModal')?.classList.contains('is-open');
       if (!editorActive || modalOpen) return;
 
       const activeTag = document.activeElement?.tagName;
@@ -522,12 +974,23 @@ const SignController = {
   },
 
   _updateModeUI() {
+    const btnSelect = document.getElementById('btnModeSelect');
     const btnSign = document.getElementById('btnModeSign');
     const btnText = document.getElementById('btnModeText');
     const stage = document.getElementById('pdfPageStage');
+    const dockAddText = document.getElementById('dockAddText');
+    const dockOpenSign = document.getElementById('dockOpenSign');
 
+    btnSelect?.classList.toggle('active', this._mode === 'select');
+    btnSelect?.setAttribute('aria-pressed', this._mode === 'select' ? 'true' : 'false');
     btnSign?.classList.toggle('active', this._mode === 'sign');
+    btnSign?.setAttribute('aria-pressed', this._mode === 'sign' ? 'true' : 'false');
     btnText?.classList.toggle('active', this._mode === 'text');
+    btnText?.setAttribute('aria-pressed', this._mode === 'text' ? 'true' : 'false');
+
+    dockAddText?.classList.toggle('active', this._mode === 'text');
+    dockOpenSign?.classList.toggle('active', this._mode === 'sign');
+
     if (stage) stage.dataset.mode = this._mode;
     this._updateNextActionBanner();
   },
@@ -540,26 +1003,31 @@ const SignController = {
     const allSigned = AppState.allSigned();
 
     if (allSigned) {
-      el.textContent = 'Todos os signatários assinaram! Adicione/edite campos de texto ou clique em "Revisar documento".';
+      el.textContent = 'Todos assinaram. Adicione textos ou toque em "Revisar" para finalizar.';
+      return;
+    }
+
+    if (this._mode === 'select') {
+      el.textContent = 'Modo seleção ativo: toque em um campo para editar ou arraste para navegar.';
       return;
     }
 
     if (this._mode === 'text') {
-      el.textContent = 'Clique no PDF (ou arraste "Campo de texto") para adicionar um campo e digitar diretamente.';
+      el.textContent = 'Toque no documento para criar um campo de texto.';
       return;
     }
 
-    if (!CanvasController.getDataURL()) {
-      el.textContent = `Desenhe a assinatura de ${signer?.name || 'signatário'} no painel esquerdo e posicione no PDF.`;
+    if (!CanvasController.hasStroke()) {
+      el.textContent = `Desenhe a assinatura de ${signer?.name || 'signatário'} e toque no documento.`;
     } else if (!this._sigBox) {
-      el.textContent = 'Clique no PDF (ou arraste "Assinatura") para escolher exatamente onde assinar.';
+      el.textContent = 'Toque no documento para escolher onde posicionar a assinatura.';
     } else {
-      el.textContent = `Ajuste a caixa da assinatura se desejar e clique em "Aplicar assinatura de ${signer?.name || ''}".`;
+      el.textContent = `Ajuste a caixa no PDF e toque em "Aplicar assinatura".`;
     }
   },
 
   _changeZoom(nextZoom) {
-    this._zoom = Math.max(0.5, Math.min(2.5, Math.round(nextZoom * 100) / 100));
+    this._zoom = clamp(Math.round(nextZoom * 100) / 100, 0.5, 2.8);
     this._updateZoomUI();
     this._renderPdfPage();
   },
@@ -579,6 +1047,7 @@ const SignController = {
     this._currentPage = target;
     this._sigBox = null;
     this._sigSelected = false;
+    this._closeQuickTextBar();
     TextFieldsController.deselectAll();
     this._renderSigMarker();
     this._syncPageControls();
@@ -589,6 +1058,7 @@ const SignController = {
   _syncPageControls() {
     const pageInput = document.getElementById('sigPage');
     const totalEl = document.getElementById('totalPagesLabel');
+    const thumbBadge = document.getElementById('thumbTotalBadge');
     const prevBtn = document.getElementById('btnPrevPage');
     const nextBtn = document.getElementById('btnNextPage');
 
@@ -597,6 +1067,7 @@ const SignController = {
       pageInput.value = this._currentPage;
     }
     if (totalEl) totalEl.textContent = `/ ${AppState.pageCount || 1}`;
+    if (thumbBadge) thumbBadge.textContent = String(AppState.pageCount || 1);
     if (prevBtn) prevBtn.disabled = this._currentPage <= 1;
     if (nextBtn) nextBtn.disabled = this._currentPage >= (AppState.pageCount || 1);
   },
@@ -617,6 +1088,7 @@ const SignController = {
     );
 
     CanvasController.init('sigCanvas', {
+      hintId: 'canvasHint',
       onDraw: () => {
         this._updateMarkerPreview();
         this._updateNextActionBanner();
@@ -686,24 +1158,79 @@ const SignController = {
     }
   },
 
-  _renderPagePills() {
+  async _renderThumbnailsOnce(pdf) {
     const container = document.getElementById('pagePills');
-    if (!container) return;
+    if (!container || !pdf) return;
+    if (this._thumbnailsDocId === AppState.docId) {
+      this._updateThumbnailStates();
+      return;
+    }
+
+    this._thumbnailsDocId = AppState.docId;
     container.innerHTML = '';
 
-    for (let p = 1; p <= (AppState.pageCount || 1); p++) {
-      const tfCount = AppState.textFields.filter(f => f.page === p).length;
-      const sigCount = AppState.signatures.filter(s => s.page === p).length;
+    for (let p = 1; p <= pdf.numPages; p++) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `page-pill${p === this._currentPage ? ' active' : ''}`;
+      btn.dataset.page = String(p);
+      btn.setAttribute('role', 'listitem');
       btn.innerHTML = `
-        <span>Página ${p}</span>
-        <span class="page-pill-meta">${tfCount} texto · ${sigCount} ass.</span>
+        <div class="page-thumb-frame">
+          <canvas class="page-thumb-canvas" aria-hidden="true"></canvas>
+        </div>
+        <div class="page-pill-footer">
+          <span>Pág. ${p}</span>
+          <span class="page-pill-meta" data-thumb-meta="${p}">0 itens</span>
+        </div>
       `;
-      btn.addEventListener('click', () => this._goToPage(p));
+      btn.addEventListener('click', () => {
+        this._goToPage(p);
+        if (!this._isDesktopLandscape()) this._closeSheets();
+      });
       container.appendChild(btn);
+
+      // Render thumbnail asynchronously so primary PDF stage stays responsive
+      pdf.getPage(p).then((page) => {
+        if (this._thumbnailsDocId !== AppState.docId) return;
+        const thumbCanvas = btn.querySelector('.page-thumb-canvas');
+        if (!thumbCanvas) return;
+        const baseVp = page.getViewport({ scale: 1 });
+        const thumbScale = 156 / Math.max(1, baseVp.width);
+        const vp = page.getViewport({ scale: thumbScale });
+        thumbCanvas.width = Math.round(vp.width);
+        thumbCanvas.height = Math.round(vp.height);
+        page.render({
+          canvasContext: thumbCanvas.getContext('2d'),
+          viewport: vp,
+        });
+      }).catch(() => {});
     }
+
+    this._updateThumbnailStates();
+  },
+
+  _updateThumbnailStates() {
+    const container = document.getElementById('pagePills');
+    if (!container) return;
+
+    container.querySelectorAll('.page-pill').forEach(btn => {
+      const p = Number(btn.dataset.page);
+      const isActive = p === this._currentPage;
+      btn.classList.toggle('active', isActive);
+      if (isActive) {
+        btn.setAttribute('aria-current', 'page');
+      } else {
+        btn.removeAttribute('aria-current');
+      }
+
+      const tfCount = AppState.textFields.filter(f => f.page === p).length;
+      const sigCount = AppState.signatures.filter(s => s.page === p).length;
+      const meta = btn.querySelector(`[data-thumb-meta="${p}"]`);
+      if (meta) {
+        meta.textContent = `${tfCount} txt · ${sigCount} ass.`;
+      }
+    });
   },
 
   _renderPropertiesPanel() {
@@ -725,8 +1252,14 @@ const SignController = {
       if (propText && propText.value !== (selectedField.text || '')) {
         propText.value = selectedField.text || '';
       }
+      const quickText = document.getElementById('quickTextInput');
+      if (quickText && quickText.value !== (selectedField.text || '')) {
+        quickText.value = selectedField.text || '';
+      }
       const fontLabel = document.getElementById('propFontSize');
       if (fontLabel) fontLabel.textContent = `${selectedField.fontSize}pt`;
+      const quickFontLabel = document.getElementById('quickFontSize');
+      if (quickFontLabel) quickFontLabel.textContent = `${selectedField.fontSize}pt`;
 
       const posInfo = document.getElementById('propPosInfo');
       if (posInfo) {
@@ -758,6 +1291,7 @@ const SignController = {
       tfPropsEl.style.display = 'none';
       sigPropsEl.style.display = 'none';
       badgeEl.style.display = 'none';
+      this._closeQuickTextBar();
     }
 
     this._renderPageFieldsList();
@@ -797,7 +1331,7 @@ const SignController = {
 
   _refreshUI() {
     updateProgress(AppState.signers, AppState.textFields.length);
-    this._renderPagePills();
+    this._updateThumbnailStates();
     this._renderPropertiesPanel();
     this._updateNextActionBanner();
     this._updateHistoryUI();
@@ -818,11 +1352,25 @@ const SignController = {
     const overlay = document.getElementById('pdfOverlay');
     if (!previewWrap || !stage || !canvas || !overlay) return;
 
+    const seq = ++this._renderSeq;
+
+    if (this._renderTask) {
+      try {
+        this._renderTask.cancel();
+        await this._renderTask.promise.catch(() => {});
+      } catch {}
+      this._renderTask = null;
+    }
+
     const pdf = await this._ensurePdfLoaded();
-    if (!pdf) return;
+    if (!pdf || seq !== this._renderSeq) return;
+
+    this._renderThumbnailsOnce(pdf);
 
     try {
       const page = await pdf.getPage(this._currentPage);
+      if (seq !== this._renderSeq) return;
+
       const bg = document.getElementById('pdfLoadingEmpty');
       if (bg) bg.style.display = 'none';
 
@@ -830,7 +1378,11 @@ const SignController = {
       this._pageVisualWidth = baseVp.width;
       this._pageVisualHeight = baseVp.height;
 
-      const availableW = Math.max(240, previewWrap.clientWidth - 38);
+      const styles = getComputedStyle(previewWrap);
+      const padX = (parseFloat(styles.paddingLeft) || 0) + (parseFloat(styles.paddingRight) || 0);
+      const availableW = Math.max(220, previewWrap.clientWidth - padX - 4);
+      this._lastPreviewWidth = previewWrap.clientWidth;
+
       const fitScale = availableW / baseVp.width;
       const cssScale = fitScale * this._zoom;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -846,10 +1398,21 @@ const SignController = {
       canvas.width = Math.round(renderVp.width);
       canvas.height = Math.round(renderVp.height);
 
-      await page.render({
+      if (this._renderTask) {
+        try {
+          this._renderTask.cancel();
+          await this._renderTask.promise.catch(() => {});
+        } catch {}
+      }
+
+      const task = page.render({
         canvasContext: canvas.getContext('2d'),
         viewport: renderVp,
-      }).promise;
+      });
+      this._renderTask = task;
+      await task.promise;
+      if (seq !== this._renderSeq || this._renderTask !== task) return;
+      this._renderTask = null;
 
       this._renderAppliedSignatures();
       TextFieldsController.renderPageFields(
@@ -861,6 +1424,7 @@ const SignController = {
       );
       this._renderSigMarker();
     } catch (err) {
+      if (err?.name === 'RenderingCancelledException') return;
       console.error('[PDF.js] Erro ao renderizar:', err);
       showToast('Não foi possível renderizar esta página do PDF.', 'error');
     }
@@ -912,6 +1476,9 @@ const SignController = {
 
       showToast(`Assinatura de "${signer.name}" aplicada!`, 'success');
       this._renderAppliedSignatures();
+      if (!this._isDesktopLandscape()) {
+        this._closeSheets();
+      }
 
       const nextIndex = AppState.signers.findIndex(
         (item, i) => i > AppState.currentSignerIndex && item.status !== 'signed'
@@ -944,6 +1511,7 @@ const SignController = {
   },
 
   async _openReview() {
+    this._closeSheets();
     setLoading(true, 'Salvando campos para revisão...');
     try {
       await TextFieldsController.syncNow();
@@ -972,10 +1540,10 @@ const SignController = {
         nameSpan.textContent = s.email ? `${s.name} (${s.email})` : s.name;
         const badge = document.createElement('span');
         if (s.status === 'signed' && sig) {
-          badge.className = 'badge badge--spruce';
+          badge.className = 'badge badge--success';
           badge.textContent = `Assinado · Pág. ${sig.page}`;
         } else {
-          badge.className = 'badge badge--amber';
+          badge.className = 'badge badge--warning';
           badge.textContent = 'Pendente';
         }
         li.appendChild(nameSpan);
@@ -997,7 +1565,7 @@ const SignController = {
           const txt = document.createElement('span');
           txt.textContent = f.text?.trim() ? f.text.trim().slice(0, 60) : `Campo ${idx + 1} (em branco)`;
           const pg = document.createElement('span');
-          pg.className = 'badge badge--spruce';
+          pg.className = 'badge badge--neutral';
           pg.textContent = `Pág. ${f.page}`;
           li.appendChild(txt);
           li.appendChild(pg);

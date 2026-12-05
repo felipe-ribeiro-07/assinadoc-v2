@@ -115,19 +115,9 @@ export function applyBoxStyle(el, box) {
   el.style.height = `${box.nh * 100}%`;
 }
 
-function getPointerClientXY(evt) {
-  if (evt.touches && evt.touches.length > 0) {
-    return { clientX: evt.touches[0].clientX, clientY: evt.touches[0].clientY };
-  }
-  if (evt.changedTouches && evt.changedTouches.length > 0) {
-    return { clientX: evt.changedTouches[0].clientX, clientY: evt.changedTouches[0].clientY };
-  }
-  return { clientX: evt.clientX, clientY: evt.clientY };
-}
-
 /**
- * Attaches unified drag-to-move and corner-handle resize behavior to an overlay box.
- * Shared by both the signature box and fillable text fields.
+ * Attaches unified Pointer Events drag-to-move and corner-handle resize behavior to an overlay box.
+ * Supports mouse, finger touch, and stylus seamlessly without triggering page scroll during drag/resize.
  */
 export function attachBoxInteractions({
   boxEl,
@@ -146,6 +136,7 @@ export function attachBoxInteractions({
   ignoreSelector = 'textarea, input, button, select',
 }) {
   let mode = null; // 'drag' | 'resize'
+  let activePointerId = null;
   let startClientX = 0;
   let startClientY = 0;
   let startBox = null;
@@ -153,12 +144,11 @@ export function attachBoxInteractions({
   let snapshotCaptured = false;
 
   const onPointerMove = (e) => {
-    if (!mode || !startBox || !startRect) return;
+    if (!mode || activePointerId !== e.pointerId || !startBox || !startRect) return;
     if (e.cancelable) e.preventDefault();
 
-    const { clientX, clientY } = getPointerClientXY(e);
-    const dxNorm = (clientX - startClientX) / startRect.width;
-    const dyNorm = (clientY - startClientY) / startRect.height;
+    const dxNorm = (e.clientX - startClientX) / startRect.width;
+    const dyNorm = (e.clientY - startClientY) / startRect.height;
 
     if (!snapshotCaptured && (Math.abs(dxNorm) > 0.001 || Math.abs(dyNorm) > 0.001)) {
       snapshotCaptured = true;
@@ -196,22 +186,24 @@ export function attachBoxInteractions({
     onUpdate(next);
   };
 
-  const onPointerUp = () => {
-    if (!mode) return;
+  const onPointerUp = (e) => {
+    if (!mode || (e.pointerId != null && activePointerId !== e.pointerId)) return;
     const moved = snapshotCaptured;
     mode = null;
+    activePointerId = null;
     startBox = null;
     startRect = null;
     snapshotCaptured = false;
-    window.removeEventListener('mousemove', onPointerMove);
-    window.removeEventListener('mouseup', onPointerUp);
-    window.removeEventListener('touchmove', onPointerMove);
-    window.removeEventListener('touchend', onPointerUp);
+
+    window.removeEventListener('pointermove', onPointerMove);
+    window.removeEventListener('pointerup', onPointerUp);
+    window.removeEventListener('pointercancel', onPointerUp);
     if (onGuides) onGuides(null, null);
     if (moved && onCommit) onCommit(getBox());
   };
 
   const startInteraction = (e, interactionMode) => {
+    if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
     e.stopPropagation();
     if (e.cancelable) e.preventDefault();
     if (onSelect) onSelect();
@@ -219,21 +211,20 @@ export function attachBoxInteractions({
     const rect = stageEl.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
 
-    const { clientX, clientY } = getPointerClientXY(e);
     mode = interactionMode;
-    startClientX = clientX;
-    startClientY = clientY;
+    activePointerId = e.pointerId;
+    startClientX = e.clientX;
+    startClientY = e.clientY;
     startBox = { ...getBox() };
     startRect = rect;
     snapshotCaptured = false;
 
-    window.addEventListener('mousemove', onPointerMove);
-    window.addEventListener('mouseup', onPointerUp);
-    window.addEventListener('touchmove', onPointerMove, { passive: false });
-    window.addEventListener('touchend', onPointerUp);
+    window.addEventListener('pointermove', onPointerMove, { passive: false });
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
   };
 
-  const onMouseOrTouchStart = (e) => {
+  boxEl.addEventListener('pointerdown', (e) => {
     const resizeHandle = e.target.closest(resizeHandleSelector);
     if (resizeHandle && boxEl.contains(resizeHandle)) {
       startInteraction(e, 'resize');
@@ -255,9 +246,7 @@ export function attachBoxInteractions({
     }
 
     startInteraction(e, 'drag');
-  };
+  });
 
-  boxEl.addEventListener('mousedown', onMouseOrTouchStart);
-  boxEl.addEventListener('touchstart', onMouseOrTouchStart, { passive: false });
   boxEl.addEventListener('click', (e) => e.stopPropagation());
 }
