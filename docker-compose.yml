@@ -1,0 +1,46 @@
+services:
+  backend:
+    build:
+      context: ./projeto_assinatura_caisp-main
+      dockerfile: Dockerfile
+    container_name: assinedoc-backend
+    restart: unless-stopped
+    environment:
+      PORT: 3001
+      ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:-http://localhost:5500,http://localhost:8080,http://localhost}
+      STORAGE_ROOT: /app/storage
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-20}
+      MAIL_HOST: ${MAIL_HOST:-}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USER: ${MAIL_USER:-}
+      MAIL_PASS: ${MAIL_PASS:-}
+    ports:
+      - "${BACKEND_PORT:-3001}:3001"
+    volumes:
+      - storage_data:/app/storage
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+
+  frontend:
+    build:
+      context: ./projeto_assinatura_caisp_front-main
+      dockerfile: Dockerfile
+    container_name: assinedoc-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-5500}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:80/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  storage_data:

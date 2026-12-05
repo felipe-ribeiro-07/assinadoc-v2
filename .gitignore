@@ -1,0 +1,15 @@
+# Dependências Node
+node_modules/
+
+# Variáveis de ambiente locais
+.env
+*.env.local
+
+# Arquivos enviados, sessões e PDFs gerados
+storage/
+projeto_assinatura_caisp-main/storage/
+
+# Logs e sistema
+npm-debug.log*
+.DS_Store
+Thumbs.db
